@@ -22,7 +22,7 @@ export default function Home() {
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const phoneRef = useRef('');
-  const maxRetries = 100;
+  const maxRetries = 60;
 
   useEffect(() => {
     return () => {
