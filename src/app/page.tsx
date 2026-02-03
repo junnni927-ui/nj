@@ -21,6 +21,7 @@ export default function Home() {
 
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const phoneRef = useRef('');
   const maxRetries = 100;
 
   useEffect(() => {
@@ -63,12 +64,13 @@ export default function Home() {
 
   const fetchVerificationCode = async () => {
     try {
+      const currentPhone = phoneRef.current; // 使用最新的手机号
       const response = await fetch('/api/get-msg', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ token, phone }),
+        body: JSON.stringify({ token, phone: currentPhone }),
       });
 
       const data = await response.json();
@@ -97,6 +99,7 @@ export default function Home() {
 
     setLoading(true);
     setPhone('');
+    phoneRef.current = ''; // 同时清空 ref
     setCode('');
     setPhoneStatus('loading');
     setCodeStatus('idle');
@@ -122,6 +125,7 @@ export default function Home() {
       }
 
       setPhone(data.phone);
+      phoneRef.current = data.phone; // 同时更新 ref，确保轮询时使用最新值
       setPhoneStatus('success');
 
       timeoutRef.current = setTimeout(() => {
