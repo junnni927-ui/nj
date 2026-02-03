@@ -1,12 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-interface ApiResponse<T> {
-  stat: boolean;
-  message: string;
-  code: number;
-  data: T;
-}
-
 export async function POST(request: NextRequest) {
   try {
     const { token } = await request.json();
@@ -42,29 +35,33 @@ export async function POST(request: NextRequest) {
     const phoneText = await phoneResponse.text();
     console.log('步骤1响应内容:', phoneText);
 
-    let phoneData: ApiResponse<string>;
+    // 处理纯文本格式: "1|手机号"
+    let phoneNumber = '';
     try {
-      phoneData = JSON.parse(phoneText);
-    } catch (parseError) {
-      console.error('步骤1 JSON解析失败:', parseError, '原始内容:', phoneText);
-      return NextResponse.json(
-        { error: 'Failed to parse phone API response', rawResponse: phoneText },
-        { status: 500 }
-      );
+      // 先尝试 JSON 格式
+      const phoneData = JSON.parse(phoneText);
+      if (phoneData.data) {
+        phoneNumber = phoneData.data;
+      }
+    } catch {
+      // JSON 解析失败，尝试纯文本格式: "1|手机号"
+      const parts = phoneText.split('|');
+      if (parts.length >= 2) {
+        phoneNumber = parts[1].trim();
+      }
     }
 
-    if (!phoneData.stat || !phoneData.data) {
-      console.error('步骤1返回数据无效:', phoneData);
+    if (!phoneNumber) {
+      console.error('步骤1: 无法提取手机号码');
       return NextResponse.json(
         { 
-          error: 'Failed to get phone number',
-          detail: phoneData.message 
+          error: 'Failed to extract phone number from response',
+          rawResponse: phoneText
         },
         { status: 400 }
       );
     }
 
-    const phoneNumber = phoneData.data;
     console.log('步骤1成功，手机号:', phoneNumber);
 
     // 步骤2：使用手机号码获取验证码
@@ -89,32 +86,34 @@ export async function POST(request: NextRequest) {
     const msgText = await msgResponse.text();
     console.log('步骤2响应内容:', msgText);
 
-    let msgData: ApiResponse<string>;
+    // 处理验证码消息
+    let fullMessage = '';
     try {
-      msgData = JSON.parse(msgText);
-    } catch (parseError) {
-      console.error('步骤2 JSON解析失败:', parseError, '原始内容:', msgText);
-      return NextResponse.json(
-        { error: 'Failed to parse message API response', rawResponse: msgText },
-        { status: 500 }
-      );
+      // 先尝试 JSON 格式
+      const msgData = JSON.parse(msgText);
+      if (msgData.data) {
+        fullMessage = msgData.data;
+      }
+    } catch {
+      // JSON 解析失败，直接使用纯文本
+      fullMessage = msgText.trim();
     }
 
-    if (!msgData.stat || !msgData.data) {
-      console.error('步骤2返回数据无效:', msgData);
+    if (!fullMessage) {
+      console.error('步骤2: 无法获取验证码消息');
       return NextResponse.json(
         { 
-          error: 'Failed to get verification code',
-          detail: msgData.message 
+          error: 'Failed to get verification code message',
+          rawResponse: msgText
         },
         { status: 400 }
       );
     }
 
-    console.log('步骤2成功，消息内容:', msgData.data);
+    console.log('步骤2成功，消息内容:', fullMessage);
 
     // 从消息中提取验证码（提取连续的6位数字）
-    const verificationCodeMatch = msgData.data.match(/\d{6}/);
+    const verificationCodeMatch = fullMessage.match(/\d{6}/);
     const verificationCode = verificationCodeMatch ? verificationCodeMatch[0] : '';
 
     if (!verificationCode) {
@@ -122,7 +121,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { 
           error: 'Could not extract verification code from message',
-          message: msgData.data
+          message: fullMessage
         },
         { status: 400 }
       );
@@ -135,7 +134,7 @@ export async function POST(request: NextRequest) {
       success: true,
       phone: phoneNumber,
       code: verificationCode,
-      fullMessage: msgData.data
+      fullMessage: fullMessage
     };
     console.log('处理完成，返回结果:', result);
 
