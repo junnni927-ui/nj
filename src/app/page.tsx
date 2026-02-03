@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,6 +20,19 @@ export default function Home() {
     code?: string;
     fullMessage?: string;
   } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  const maxRetries = 30; // 最多尝试30次（每次间隔2秒，共60秒）
+
+  // 清理定时器
+  useEffect(() => {
+    return () => {
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+      }
+    };
+  }, []);
 
   // 错误弹窗状态
   const [errorDialog, setErrorDialog] = useState({
@@ -30,6 +43,52 @@ export default function Home() {
 
   const showError = (title: string, message: string) => {
     setErrorDialog({ open: true, title, message });
+  };
+
+  // 获取验证码的函数（支持轮询）
+  const fetchVerificationCode = async (phoneNumber: string) => {
+    setStep2Status('loading');
+    setStep3Status('idle');
+
+    try {
+      const response = await fetch('/api/get-msg', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ token, phone: phoneNumber }),
+      });
+
+      const data = await response.json();
+
+      if (data.success && data.message) {
+        // 成功获取到消息
+        setStep2Status('success');
+        setResult(prev => ({ ...prev, fullMessage: data.message }));
+
+        // 提取验证码
+        const verificationCodeMatch = data.message.match(/\d{6}/);
+        const verificationCode = verificationCodeMatch ? verificationCodeMatch[0] : '';
+
+        if (verificationCode) {
+          setStep3Status('success');
+          setResult(prev => ({ ...prev, code: verificationCode }));
+          setLoading(false);
+          if (pollingRef.current) {
+            clearInterval(pollingRef.current);
+            pollingRef.current = null;
+          }
+        } else {
+          setStep3Status('error');
+          // 继续轮询
+        }
+      } else {
+        // 没有收到短信，继续等待
+        console.log(`尝试 ${retryCount + 1}/${maxRetries}: ${data.message}`);
+      }
+    } catch (error) {
+      console.error('获取验证码失败:', error);
+    }
   };
 
   const handleGetCode = async () => {
@@ -43,10 +102,17 @@ export default function Home() {
     setStep1Status('loading');
     setStep2Status('idle');
     setStep3Status('idle');
+    setRetryCount(0);
+
+    // 清理之前的定时器
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
 
     try {
-      // 调用后端 API，避免 CORS 问题
-      const response = await fetch('/api/get-code', {
+      // 步骤1：获取手机号码
+      const response = await fetch('/api/get-phone', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -59,41 +125,52 @@ export default function Home() {
       if (!response.ok || !data.success) {
         setStep1Status('error');
         showError('获取失败', data.error || data.detail || '未知错误');
+        setLoading(false);
         return;
       }
 
-      // 模拟三步流程的视觉效果
-      // 步骤1：获取手机号码成功
+      // 步骤1成功，立即显示手机号
       setStep1Status('success');
       const phoneNumber = data.phone;
       setResult(prev => ({ ...prev, phone: phoneNumber }));
 
-      // 步骤2：获取验证码消息成功
-      await new Promise(resolve => setTimeout(resolve, 500));
-      setStep2Status('success');
-      setResult(prev => ({ ...prev, fullMessage: data.fullMessage }));
-
-      // 步骤3：提取验证码成功
-      await new Promise(resolve => setTimeout(resolve, 500));
-      setStep3Status('success');
-      setResult(prev => ({ ...prev, code: data.code }));
+      // 延迟2秒后，开始步骤2：轮询获取验证码
+      setTimeout(() => {
+        pollingRef.current = setInterval(() => {
+          setRetryCount(prev => {
+            const newCount = prev + 1;
+            if (newCount >= maxRetries) {
+              // 达到最大尝试次数
+              if (pollingRef.current) {
+                clearInterval(pollingRef.current);
+                pollingRef.current = null;
+              }
+              setStep2Status('error');
+              setLoading(false);
+              showError('超时', '等待验证码超时，请稍后重试');
+            }
+            return newCount;
+          });
+          fetchVerificationCode(phoneNumber);
+        }, 2000); // 每2秒尝试一次
+      }, 2000); // 2秒后开始第一次尝试
 
     } catch (error) {
       console.error('Error:', error);
       showError('网络错误', '网络请求失败，请稍后重试');
       if (step1Status === 'loading') setStep1Status('error');
-    } finally {
       setLoading(false);
     }
   };
 
-  const StepCard = ({ step, title, description, icon: Icon, status, value }: {
+  const StepCard = ({ step, title, description, icon: Icon, status, value, retryInfo }: {
     step: number;
     title: string;
     description: string;
     icon: any;
     status: StepStatus;
     value?: string;
+    retryInfo?: { current: number; max: number };
   }) => {
     const getStatusColor = () => {
       switch (status) {
@@ -125,6 +202,11 @@ export default function Home() {
               <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
             </div>
             <p className="text-xs text-gray-600 mt-1">{description}</p>
+            {status === 'loading' && retryInfo && (
+              <p className="text-xs text-blue-600 mt-1">
+                等待中... ({retryInfo.current}/{retryInfo.max})
+              </p>
+            )}
             {value && status === 'success' && (
               <div className="mt-2 p-2 bg-white rounded border">
                 <p className="text-sm font-mono font-semibold text-gray-900 break-all">{value}</p>
@@ -191,6 +273,7 @@ export default function Home() {
                 icon={MessageSquare}
                 status={step2Status}
                 value={result?.fullMessage}
+                retryInfo={step2Status === 'loading' ? { current: retryCount, max: maxRetries } : undefined}
               />
               <StepCard
                 step={3}
@@ -225,7 +308,7 @@ export default function Home() {
         </Card>
 
         <p className="text-center text-xs text-gray-500 mt-4">
-          系统将依次调用两个 API 接口获取信息
+          步骤1完成后立即显示手机号，2秒后自动轮询获取验证码（最多60秒）
         </p>
       </div>
 
