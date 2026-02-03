@@ -45,56 +45,43 @@ export default function Home() {
     setStep3Status('idle');
 
     try {
-      // 步骤1：获取手机号码
-      const phoneUrl = `http://api.my531.com/GetPhone/?token=${encodeURIComponent(token)}&id=62197`;
-      const phoneResponse = await fetch(phoneUrl);
-      const phoneData = await phoneResponse.json();
+      // 调用后端 API，避免 CORS 问题
+      const response = await fetch('/api/get-code', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ token }),
+      });
 
-      if (!phoneData.stat || !phoneData.data) {
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
         setStep1Status('error');
-        showError('获取手机号码失败', phoneData.message || '无法获取手机号码');
+        showError('获取失败', data.error || data.detail || '未知错误');
         return;
       }
 
+      // 模拟三步流程的视觉效果
+      // 步骤1：获取手机号码成功
       setStep1Status('success');
-      const phoneNumber = phoneData.data;
+      const phoneNumber = data.phone;
       setResult(prev => ({ ...prev, phone: phoneNumber }));
 
-      // 步骤2：获取验证码消息
-      setStep2Status('loading');
-      const msgUrl = `http://api.my531.com/GetMsg/?token=${encodeURIComponent(token)}&id=62197&phone=${encodeURIComponent(phoneNumber)}`;
-      const msgResponse = await fetch(msgUrl);
-      const msgData = await msgResponse.json();
-
-      if (!msgData.stat || !msgData.data) {
-        setStep2Status('error');
-        showError('获取验证码失败', msgData.message || '无法获取验证码');
-        return;
-      }
-
+      // 步骤2：获取验证码消息成功
+      await new Promise(resolve => setTimeout(resolve, 500));
       setStep2Status('success');
-      setResult(prev => ({ ...prev, fullMessage: msgData.data }));
+      setResult(prev => ({ ...prev, fullMessage: data.fullMessage }));
 
-      // 步骤3：提取验证码
-      setStep3Status('loading');
-      const verificationCodeMatch = msgData.data.match(/\d{6}/);
-      const verificationCode = verificationCodeMatch ? verificationCodeMatch[0] : '';
-
-      if (!verificationCode) {
-        setStep3Status('error');
-        showError('提取验证码失败', '无法从消息中提取验证码');
-        return;
-      }
-
+      // 步骤3：提取验证码成功
+      await new Promise(resolve => setTimeout(resolve, 500));
       setStep3Status('success');
-      setResult(prev => ({ ...prev, code: verificationCode }));
+      setResult(prev => ({ ...prev, code: data.code }));
 
     } catch (error) {
       console.error('Error:', error);
       showError('网络错误', '网络请求失败，请稍后重试');
       if (step1Status === 'loading') setStep1Status('error');
-      else if (step2Status === 'loading') setStep2Status('error');
-      else if (step3Status === 'loading') setStep3Status('error');
     } finally {
       setLoading(false);
     }
