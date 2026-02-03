@@ -19,7 +19,7 @@ export default function Home() {
   const [retryCount, setRetryCount] = useState(0);
 
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
-  const maxRetries = 30;
+  const maxRetries = 100;
 
   useEffect(() => {
     return () => {
